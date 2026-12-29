@@ -125,7 +125,11 @@ primeiro item daquele tipo. Toque de novo para voltar à lista completa.
 ### Reparo
 Todas as ações são executáveis pelo próprio app, sem privilégios especiais:
 - Abrir configurações de bateria, armazenamento, rede, apps e acesso ao uso
-- Otimizar memória / encerrar processos em segundo plano
+- Abrir a lista de apps para você encerrar os que estão pesando, e o ranking de consumo por app
+
+O app **não** encerra processos de outros apps: isso exigiria `KILL_BACKGROUND_PROCESSES`, e
+no Android atual um app comum não consegue de fato liberar memória de terceiros. Em vez de
+mostrar "0 processos encerrados", a ação leva você direto ao lugar onde isso pode ser feito.
 
 As ações que exigem intervenção manual (como reinstalar a ROM) são apenas indicadas, sem
 execução automática.
@@ -289,8 +293,8 @@ versões, formatação e consistência do `FixRegistry`:
 O workflow `.github/workflows/pr.yml` roda em todo pull request e em push para o `master`,
 com dois jobs:
 
-- **verificar** — 45 testes de JVM, `assembleDebug` e lint (informativo por enquanto:
-  os problemas aparecem como avisos na aba *Checks*).
+- **verificar** — 45 testes de JVM, `assembleDebug` e lint **bloqueante** (sobram só avisos
+  de dependência com versão mais nova e `targetSdk`, que aparecem na aba *Checks*).
 - **release-check** — `assembleRelease`, que é o único jeito de exercitar R8, minificação e
   `shrinkResources`. Sem isso, um erro de ofuscação só aparecia no APK que o usuário instala.
   O APK sai não assinado (não há chave no CI); o objetivo é validar o empacotamento.

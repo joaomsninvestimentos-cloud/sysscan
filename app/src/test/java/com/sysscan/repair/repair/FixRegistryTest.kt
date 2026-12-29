@@ -13,8 +13,8 @@ import org.junit.Test
  */
 class FixRegistryTest {
 
-    /** Ações executadas pelo RepairEngine por id (sem abrir tela). */
-    private val engineHandled = setOf("memory_optimize", "cpu_optimize", "sys_reflash")
+    /** Ações executadas pelo RepairEngine por id, sem abrir tela nem configuração. */
+    private val engineHandled = setOf("sys_reflash")
 
     @Test
     fun `todo fixId do relatorio de rede existe no registro`() {
