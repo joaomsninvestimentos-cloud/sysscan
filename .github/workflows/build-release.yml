@@ -136,7 +136,7 @@ jobs:
       # publicar uma Release com tag = nome do branch.
       - name: Guardar APK como artefato (execução manual)
         if: ${{ inputs.build_only }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: sysscan-debug-build
           path: app/build/outputs/apk/release/*.apk
