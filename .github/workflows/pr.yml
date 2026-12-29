@@ -45,11 +45,37 @@ jobs:
       - name: Tornar gradlew executável
         run: chmod +x gradlew
 
+      # Os erros do Gradle são republicados como anotações do check: assim a falha aparece
+      # direto na aba "Checks" do PR, sem precisar abrir o log completo do runner.
       - name: Testes de unidade
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          set +e
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            echo "================= ERROS ================="
+            grep -nE "^e: |^w: .*deprecat|error:|FAILED|Execution failed|Caused by|Compilation error|Unresolved reference" test.log \
+              | head -20 | while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+            echo "========================================"
+            tail -60 test.log
+            exit 1
+          fi
 
       - name: Compilar APK de debug
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            grep -nE "^e: |error:|FAILED|Execution failed|Caused by|Unresolved reference" build.log \
+              | head -20 | while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+            tail -60 build.log
+            exit 1
+          fi
 
       # Informativo por enquanto: o projeto ainda tem avisos antigos de lint.
       # Quando a lista estiver limpa, remover o continue-on-error torna o lint bloqueante.
@@ -59,7 +85,7 @@ jobs:
 
       - name: Publicar relatórios
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: relatorios-ci
           path: |
