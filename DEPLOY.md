@@ -43,7 +43,15 @@ Em **GitHub > Settings > Secrets and variables > Actions**, crie:
 | Secret | Valor |
 |---|---|
 | `KEYSTORE_BASE64` | o arquivo `release.keystore` codificado em base64 |
-| `KEYSTORE_PASSWORD` | a senha do keystore (ex.: `sysscan123`) |
+| `KEYSTORE_PASSWORD` | a senha do keystore |
+
+Use uma senha longa e aleatória (ex.: `openssl rand -base64 24`). A mesma senha protege o
+keystore e a chave, e o workflow a passa ao `apksigner` por variável de ambiente
+(`--ks-pass env:KEYSTORE_PASSWORD`), não pela linha de comando.
+
+> **Guarde o keystore e a senha em local seguro e fora deste repositório.** Perder o
+> keystore impede atualizar qualquer instalação existente: o Android recusa um APK assinado
+> com outra chave, e o app (que valida a assinatura antes de instalar) recusa antes disso.
 
 Para gerar o `KEYSTORE_BASE64`:
 
@@ -77,15 +85,26 @@ git tag v3.4.1
 git push origin v3.4.1
 ```
 
-O workflow `build-release.yml` roda, compila, assina e publica a Release
-`v3.4.1` com o `SysScan.apk` anexado. Não é preciso ter JDK nem Android SDK
-na máquina: o build acontece no runner do GitHub.
+Antes de criar a tag, atualize o `versionName` em `app/build.gradle.kts` (e o `versionCode`).
+O workflow **falha de propósito** se a tag não bater com o `versionName`: sem essa checagem,
+uma Release com versão divergente faz o app baixar e reinstalar o mesmo APK em loop.
+
+O workflow `build-release.yml` roda, compila, assina e publica a Release `v3.4.1` com
+`SysScan.apk` e `SysScan.apk.sha256` anexados. Não é preciso ter JDK nem Android SDK na
+máquina: o build acontece no runner do GitHub.
 
 ## Gerar o APK sem publicar (opcional)
 
 Para apenas obter o APK, execute o workflow manualmente em
-**GitHub > Actions > Build e Publicar Release > Run workflow**
-(`workflow_dispatch`). O APK fica anexado à Release criada.
+**GitHub > Actions > Build e Publicar Release > Run workflow** e marque
+**"Só compilar (não assinar nem publicar Release)"** (`build_only`).
+
+Assim o APK **não assinado** de release é guardado como artefato da execução
+(`sysscan-debug-build`), em vez de virar uma Release com o nome do branch como tag.
+
+Sem marcar essa opção, uma execução manual em `master` publicaria uma Release com a tag
+`master` — o que não é o que você quer, e o app passaria a considerar essa "versão"
+(`master` vira `0` na comparação numérica) como candidata a atualização.
 
 ## Como o celular recebe a atualização
 
@@ -96,8 +115,10 @@ https://api.github.com/repos/joaomsninvestimentos-cloud/sysscan/releases/latest
 ```
 
 - Se a versão da última tag for **maior** que a versão instalada, mostra
-  "Nova versão disponível".
-- Ao confirmar, baixa o APK e abre o instalador do Android.
+  "Nova versão disponível" (nada é baixado automaticamente).
+- Ao confirmar, baixa o APK, **confere a assinatura** contra a do app instalado e só então
+  abre o instalador do Android. Se a assinatura não bater, o arquivo é apagado e o usuário
+  é avisado.
 - A primeira vez, o Android pede para permitir "Instalar apps desconhecidos"
   (conceda uma vez para o SysScan).
 
