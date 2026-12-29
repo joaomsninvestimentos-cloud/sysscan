@@ -1,7 +1,6 @@
 package com.sysscan.repair.repair
 
 import android.app.Activity
-import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -31,11 +30,17 @@ object FixRegistry {
             "battery_charge", "Abrir configurações de bateria", openSettingsIntent =
             Settings.ACTION_BATTERY_SAVER_SETTINGS
         ),
+        // O Android não deixa um app comum encerrar processos de outros apps (exigiria
+        // KILL_BACKGROUND_PROCESSES, que este projeto não pede), então "otimizar memória"
+        // terminava sempre com 0 processo encerrado. A ação agora leva o usuário até a
+        // lista de apps, onde ele mesmo encerra o que está pesando.
         "memory_optimize" to FixDefinition(
-            "memory_optimize", "Otimizar memória agora"
+            "memory_optimize", "Abrir apps para encerrar", openSettingsIntent =
+            Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS
         ),
         "cpu_optimize" to FixDefinition(
-            "cpu_optimize", "Otimizar processos em segundo plano"
+            "cpu_optimize", "Ver consumo por app", openActivityClass =
+            "com.sysscan.repair.battery.BatteryUsageActivity"
         ),
         "storage_clean" to FixDefinition(
             "storage_clean", "Abrir configurações de armazenamento", openSettingsIntent =
@@ -132,7 +137,6 @@ class RepairEngine(private val context: Context) {
         return when {
             def.openActivityClass != null -> openActivity(def)
             def.openSettingsIntent != null -> openSettings(def)
-            fixId == "memory_optimize" || fixId == "cpu_optimize" -> killBackgroundProcesses()
             fixId == "sys_reflash" -> FixResult(
                 false,
                 "Reinstalar a ROM é uma ação manual pelo modo de recuperação (recovery). " +
@@ -166,27 +170,6 @@ class RepairEngine(private val context: Context) {
             FixResult(true, "Abrindo consumo de bateria por app.")
         } catch (e: Exception) {
             FixResult(false, "Não foi possível abrir a tela: ${e.javaClass.simpleName}.")
-        }
-    }
-
-    private fun killBackgroundProcesses(): FixResult {
-        return try {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            val processes = am.runningAppProcesses ?: emptyList()
-            var killed = 0
-            for (proc in processes) {
-                try {
-                    if (proc.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
-                        am.killBackgroundProcesses(proc.processName)
-                        killed++
-                    }
-                } catch (_: Exception) {
-                    // processo sem permissão para encerrar
-                }
-            }
-            FixResult(true, "$killed processo(s) em segundo plano encerrado(s).")
-        } catch (e: Exception) {
-            FixResult(false, "Não foi possível otimizar: ${e.message}")
         }
     }
 }

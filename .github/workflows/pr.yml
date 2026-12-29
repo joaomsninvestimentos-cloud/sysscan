@@ -77,11 +77,11 @@ jobs:
             exit 1
           fi
 
-      # Informativo por enquanto: o projeto ainda tem avisos antigos de lint.
-      # Quando a lista estiver limpa, remover o continue-on-error torna o lint bloqueante.
-      # Os problemas são republicados como ::warning:: para aparecerem na aba Checks.
-      - name: Lint (informativo)
-        continue-on-error: true
+      # Bloqueante: os 3 erros que existiam (MissingPermission em killBackgroundProcesses e no
+      # DropBoxManager) foram resolvidos. Sobram avisos informativos — dependências com versão
+      # mais nova e targetSdk 34 — que não falham o build. Os avisos são republicados como
+      # ::warning:: para aparecerem na aba Checks.
+      - name: Lint
         run: |
           ./gradlew lintDebug --no-daemon --stacktrace || true
           REPORT="app/build/reports/lint-results-debug.txt"

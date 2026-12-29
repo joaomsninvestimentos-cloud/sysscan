@@ -1,5 +1,6 @@
 package com.sysscan.repair.diag
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.DropBoxManager
 import com.sysscan.repair.model.ScanCategory
@@ -17,6 +18,7 @@ class CrashDiagnostic(private val context: Context) {
         "system_server_crash"
     )
 
+    @SuppressLint("MissingPermission") // A leitura pode ser negada sem READ_LOGS; tratamos abaixo.
     fun check(): List<ScanCheck> {
         val results = mutableListOf<ScanCheck>()
         val dropBox = context.getSystemService(Context.DROPBOX_SERVICE) as? DropBoxManager
