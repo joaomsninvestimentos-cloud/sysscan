@@ -10,6 +10,7 @@ import com.sysscan.repair.model.ScanCheck
 import com.sysscan.repair.model.ScanSummary
 import com.sysscan.repair.repair.FixResult
 import com.sysscan.repair.repair.RepairEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,6 +57,9 @@ class ScanViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.value = ScanUiState.Done(summary)
                 ScanHistoryStore.add(getApplication(), summary)
                 LastScanStore.save(getApplication(), summary)
+            } catch (e: CancellationException) {
+                // A varredura foi interrompida (saída da tela): não é erro para o usuário.
+                throw e
             } catch (e: Exception) {
                 _uiState.value = ScanUiState.Error(e.message ?: "Erro durante a varredura.")
             }

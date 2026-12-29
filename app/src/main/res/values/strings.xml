@@ -13,7 +13,7 @@
     <string name="score_summary_critical">Problemas críticos detectados. Corrija os itens abaixo.</string>
 
     <string name="results_fix">Corrigir</string>
-    <string name="fix_running">Executando reparo…</string>
+    <string name="fix_unavailable">Esta ação não está disponível nesta versão do app.</string>
 
 
     <string name="fix_all">Corrigir tudo</string>
@@ -22,6 +22,7 @@
 
     <string name="history_title">Histórico de varreduras</string>
     <string name="history_chart_title">Evolução do score de saúde</string>
+    <string name="chart_empty">Sem dados suficientes ainda</string>
     <string name="history_empty">Nenhuma varredura registrada ainda. Execute uma varredura para começar o histórico.</string>
     <string name="history_open">Histórico</string>
 
@@ -40,6 +41,8 @@
     <string name="update_downloading">Baixando atualização…</string>
     <string name="update_download_failed">Falha ao baixar a atualização</string>
     <string name="update_install_failed">Não foi possível abrir o instalador</string>
+    <string name="update_install_error">A instalação da atualização falhou (código %1$d): %2$s</string>
+    <string name="update_signature_mismatch">O arquivo baixado não é uma atualização oficial do SysScan (assinatura diferente). O download foi descartado por segurança.</string>
     <string name="filter_clear">Limpar</string>
     <string name="filter_empty">Nenhum item com esta classificação.</string>
     <string name="filter_desc">%1$d %2$s — toque para ir até os itens</string>

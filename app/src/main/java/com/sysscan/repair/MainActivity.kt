@@ -18,9 +18,11 @@ import com.sysscan.repair.advisor.ChatActivity
 import com.sysscan.repair.battery.BatteryUsageActivity
 import com.sysscan.repair.security.SecurityActivity
 import com.sysscan.repair.history.HistoryActivity
+import com.sysscan.repair.model.HealthLevel
 import com.sysscan.repair.model.ScanCheck
 import com.sysscan.repair.model.ScanSeverity
 import com.sysscan.repair.model.ScanSummary
+import com.sysscan.repair.updater.InstallOutcome
 import com.sysscan.repair.updater.UpdateCheckResult
 import com.sysscan.repair.updater.UpdateChecker
 import com.sysscan.repair.updater.UpdateInfo
@@ -39,6 +41,12 @@ class MainActivity : AppCompatActivity() {
     private var pendingUpdate: UpdateInfo? = null
     private var downloadedApk: File? = null
     private var autoDownloadStarted = false
+
+    /** true quando o usuário foi mandado para conceder "instalar apps desconhecidos". */
+    private var awaitingInstallPermission = false
+
+    /** Evita reabrir o instalador em loop quando o usuário cancela. */
+    private var installPrompted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,10 +88,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        pendingUpdate?.let { info ->
-            if (downloadedApk?.exists() == true && UpdateChecker.canInstallPackages(this)) {
-                installDownloaded(downloadedApk!!)
-            } else if (downloadedApk == null && !updating) {
+        // Só retoma o fluxo quando o usuário voltou de conceder a permissão de instalação.
+        // Antes, qualquer retorno à tela reabria o instalador, gerando um loop de prompts.
+        if (awaitingInstallPermission) {
+            awaitingInstallPermission = false
+            val info = pendingUpdate ?: return
+            if (UpdateChecker.canInstallPackages(this) && !installPrompted) {
                 continueUpdate(info)
             }
         }
@@ -188,10 +198,12 @@ class MainActivity : AppCompatActivity() {
         val score = summary.score
         binding.scoreValue.text = score.toString()
         binding.scoreIndicator.setProgressCompat(score, true)
-        val color = when {
-            score >= 80 -> R.color.score_circle_ok
-            score >= 60 -> R.color.score_circle_warn
-            else -> R.color.score_circle_crit
+        // A cor acompanha o nível geral (crítico > atenção > ok), nunca só o número:
+        // um aparelho com item crítico jamais aparece verde.
+        val color = when (summary.healthLevel) {
+            HealthLevel.OK -> R.color.score_circle_ok
+            HealthLevel.WARNING -> R.color.score_circle_warn
+            HealthLevel.CRITICAL -> R.color.score_circle_crit
         }
         binding.scoreIndicator.setIndicatorColor(ContextCompat.getColor(this, color))
 
@@ -327,7 +339,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun onFixClicked(check: ScanCheck) {
         val fix = com.sysscan.repair.repair.FixRegistry.resolve(check.fixId ?: return)
-        val label = fix?.label ?: getString(R.string.fix_running)
+        if (fix == null) {
+            // Rede de segurança: se algum diagnóstico emitir um fixId sem registro,
+            // avisamos em vez de executar e devolver "ação desconhecida".
+            Toast.makeText(this, R.string.fix_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val label = fix.label
         Toast.makeText(this, "$label…", Toast.LENGTH_SHORT).show()
         viewModel.runFix(check) { result ->
             runOnUiThread {
@@ -368,12 +386,14 @@ class MainActivity : AppCompatActivity() {
                 when (result) {
                     is UpdateCheckResult.Available -> {
                         pendingUpdate = result.info
+                        installPrompted = false
                         binding.btnUpdateBanner.visibility = android.view.View.VISIBLE
                         binding.btnUpdateBanner.text = getString(
                             R.string.update_banner, result.info.latestVersion
                         )
-                        if (silent) continueUpdate(result.info)
-                        else showUpdateDialog(result.info)
+                        // Na checagem automática só mostramos o banner: baixar e instalar
+                        // um APK passa a ser uma decisão explícita do usuário.
+                        if (!silent) showUpdateDialog(result.info)
                     }
                     is UpdateCheckResult.UpToDate -> {
                         pendingUpdate = null
@@ -421,6 +441,7 @@ class MainActivity : AppCompatActivity() {
         pendingUpdate = info
         if (!UpdateChecker.canInstallPackages(this)) {
             Toast.makeText(this, R.string.update_allow_unknown, Toast.LENGTH_LONG).show()
+            awaitingInstallPermission = true
             UpdateChecker.requestInstallPermission(this)
             return
         }
@@ -459,8 +480,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun installDownloaded(file: File) {
-        if (!UpdateChecker.installApk(this, file)) {
-            Toast.makeText(this, R.string.update_install_failed, Toast.LENGTH_LONG).show()
+        when (val outcome = UpdateChecker.installApk(this, file)) {
+            InstallOutcome.Started -> installPrompted = true
+            InstallOutcome.SignatureMismatch -> {
+                // APK baixado não é assinado com a chave do app instalado: descarta e avisa.
+                downloadedApk = null
+                pendingUpdate = null
+                runCatching { file.delete() }
+                binding.btnUpdateBanner.visibility = android.view.View.GONE
+                Toast.makeText(this, R.string.update_signature_mismatch, Toast.LENGTH_LONG).show()
+            }
+            InstallOutcome.InvalidFile -> {
+                downloadedApk = null
+                runCatching { file.delete() }
+                Toast.makeText(this, R.string.update_download_failed, Toast.LENGTH_LONG).show()
+            }
+            is InstallOutcome.Failed -> Toast.makeText(
+                this, R.string.update_install_failed, Toast.LENGTH_LONG
+            ).show()
         }
     }
 }

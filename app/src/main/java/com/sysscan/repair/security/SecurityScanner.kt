@@ -48,6 +48,7 @@ class SecurityScanner(private val context: Context) {
         val notificationPackages = enabledNotificationListenerPackages()
         val adminPackages = activeAdminPackages()
         val batteryShares = batteryShares()
+        val batteryForeground = batteryForeground()
 
         val cachedHashes = SecurityHashStore.hashes(context)
         val hashCache = cachedHashes.toMutableMap()
@@ -61,7 +62,8 @@ class SecurityScanner(private val context: Context) {
                 accessibilityPackages = accessibilityPackages,
                 notificationPackages = notificationPackages,
                 adminPackages = adminPackages,
-                batteryShares = batteryShares
+                batteryShares = batteryShares,
+                batteryForeground = batteryForeground
             ) ?: return@forEachIndexed
             drafts.add(report)
         }
@@ -81,13 +83,15 @@ class SecurityScanner(private val context: Context) {
         targets.forEach { report ->
             val file = File(report.apkPath)
             if (report.apkPath.isBlank() || !file.exists()) return@forEach
-            val sha = hashCache[report.packageName]
-                ?.takeIf { it.size == file.length() }
-                ?.sha256
-                ?: ApkInspector.sha256(file)
+            val cached = hashCache[report.packageName]?.takeIf { it.matches(file) }
+            val sha = cached?.sha256 ?: ApkInspector.sha256(file)
             if (sha != null) {
-                hashCache[report.packageName] =
-                    SecurityHashStore.HashEntry(sha, file.length(), report.apkPath)
+                hashCache[report.packageName] = SecurityHashStore.HashEntry(
+                    sha256 = sha,
+                    size = file.length(),
+                    path = report.apkPath,
+                    modified = file.lastModified()
+                )
             }
         }
         runCatching { SecurityHashStore.saveHashes(context, hashCache) }
@@ -124,7 +128,8 @@ class SecurityScanner(private val context: Context) {
         accessibilityPackages: Set<String>,
         notificationPackages: Set<String>,
         adminPackages: Set<String>,
-        batteryShares: Map<String, Double>
+        batteryShares: Map<String, Double>,
+        batteryForeground: Map<String, Long>
     ): AppSecurityReport? {
         val app: ApplicationInfo = packageInfo.applicationInfo ?: return null
         val packageName = packageInfo.packageName
@@ -159,6 +164,7 @@ class SecurityScanner(private val context: Context) {
             debuggable = (app.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
             targetSdk = app.targetSdkVersion,
             apkPath = apkPath,
+            foregroundMs = batteryForeground[packageName] ?: 0L,
             batteryShare = batteryShare
         )
 
@@ -166,8 +172,11 @@ class SecurityScanner(private val context: Context) {
 
         val apkFile = if (apkPath.isNotBlank()) File(apkPath) else null
         val apkSize = apkFile?.let { ApkInspector.size(it) } ?: 0L
-        val corruptedApk = apkFile != null && apkFile.exists() && apkSize > 0 &&
-            !ApkInspector.looksLikeZip(apkFile)
+        // Abrir o APK de TODOS os apps instalados custava centenas de leituras por varredura.
+        // A checagem de ZIP fica só para quem já levantou algum indício; a existência/tamanho
+        // de todos os pacotes continua coberta pelo PackageIntegrityDiagnostic.
+        val corruptedApk = signals.isNotEmpty() && apkFile != null &&
+            apkFile.exists() && apkSize > 0 && !ApkInspector.looksLikeZip(apkFile)
         if (corruptedApk) {
             signals.add(
                 RiskSignal(
@@ -199,6 +208,7 @@ class SecurityScanner(private val context: Context) {
             deviceAdmin = admin,
             drawOverlays = "android.permission.SYSTEM_ALERT_WINDOW" in permissions,
             dangerousPermissions = RiskRules.dangerousPermissions(permissions),
+            specialPermissions = RiskRules.specialPermissions(permissions),
             signals = signals,
             score = score,
             level = RiskRules.levelFor(score),
@@ -285,13 +295,28 @@ class SecurityScanner(private val context: Context) {
         return services.any { permission in (it.permission.orEmpty()) }
     }
 
-    private fun batteryShares(): Map<String, Double> = try {
-        BatteryUsageStore.load(context)?.apps
+    /** Relatório de bateria já medido (lido uma única vez por varredura). */
+    private val batteryReport by lazy {
+        try {
+            BatteryUsageStore.load(context)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun batteryShares(): Map<String, Double> =
+        batteryReport?.apps
             ?.associate { it.packageName to it.sharePercent }
             .orEmpty()
-    } catch (_: Exception) {
-        emptyMap()
-    }
+
+    /**
+     * Tempo de tela por app medido pela varredura de bateria. Sem isso, a regra
+     * "app oculto em uso" (RiskRules) nunca disparava, porque o perfil sempre recebia 0.
+     */
+    private fun batteryForeground(): Map<String, Long> =
+        batteryReport?.apps
+            ?.associate { it.packageName to it.foregroundMs }
+            .orEmpty()
 
     @Suppress("DEPRECATION")
     private fun installerOf(packageName: String): String? = try {

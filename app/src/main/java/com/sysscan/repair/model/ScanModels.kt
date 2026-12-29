@@ -1,10 +1,17 @@
 package com.sysscan.repair.model
 
-enum class ScanSeverity(val score: Int) {
+/**
+ * Severidade de uma verificação e quanto ela pesa no score de saúde.
+ *
+ * O peso é **absoluto** (não relativo ao número de verificações): assim o score depende
+ * apenas do que foi encontrado no aparelho. Antes ele era dividido por `checks.size * 50`,
+ * o que fazia um aparelho com 3 problemas críticos aparecer com nota 83 (verde).
+ */
+enum class ScanSeverity(val penalty: Int) {
     OK(0),
-    INFO(5),
-    WARNING(25),
-    CRITICAL(50)
+    INFO(1),
+    WARNING(8),
+    CRITICAL(25)
 }
 
 enum class ScanCategory {
@@ -17,6 +24,13 @@ enum class ScanCategory {
     SENSORS,
     APPS,
     SECURITY
+}
+
+/** Nível geral de saúde do aparelho, derivado das contagens de cada severidade. */
+enum class HealthLevel {
+    OK,
+    WARNING,
+    CRITICAL
 }
 
 data class ScanCheck(
@@ -41,15 +55,26 @@ data class ScanSummary(
     val startedAt: Long,
     val finishedAt: Long
 ) {
+    /**
+     * Score de saúde de 0 a 100: começa em 100 e desconta o peso de cada verificação.
+     * Um único item crítico já derruba 25 pontos e o nível geral para [HealthLevel.CRITICAL].
+     */
     val score: Int
         get() {
-            val base = 100
-            var penalty = 0
-            for (c in checks) penalty += c.severity.score
-            val maxPenalty = checks.size * 50
-            if (maxPenalty == 0) return base
-            val ratio = penalty.toDouble() / maxPenalty.toDouble()
-            return (base * (1.0 - ratio)).toInt().coerceIn(0, 100)
+            if (checks.isEmpty()) return 100
+            val penalty = checks.sumOf { it.severity.penalty }
+            return (100 - penalty).coerceIn(0, 100)
+        }
+
+    /**
+     * Nível amplo usado pelas cores e pelo texto da tela inicial. Depende só do que foi
+     * encontrado (nunca do tamanho da varredura), para não existir "verde com crítico".
+     */
+    val healthLevel: HealthLevel
+        get() = when {
+            criticalCount > 0 -> HealthLevel.CRITICAL
+            warningCount > 0 -> HealthLevel.WARNING
+            else -> HealthLevel.OK
         }
 
     val criticalCount: Int get() = checks.count { it.severity == ScanSeverity.CRITICAL }

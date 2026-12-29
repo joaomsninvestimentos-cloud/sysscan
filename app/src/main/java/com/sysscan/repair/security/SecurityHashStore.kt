@@ -12,7 +12,20 @@ object SecurityHashStore {
     private const val KEY_VERDICTS = "verdicts"
     private const val MAX_ENTRIES = 400
 
-    data class HashEntry(val sha256: String, val size: Long, val path: String)
+    /**
+     * Hash de um APK já calculado. [modified] (lastModified do arquivo) é o que garante que
+     * o hash continua válido: comparar só o tamanho deixava passar uma atualização de app
+     * com o mesmo tamanho em bytes, enviando ao VirusTotal o veredito de outro arquivo.
+     */
+    data class HashEntry(
+        val sha256: String,
+        val size: Long,
+        val path: String,
+        val modified: Long = 0L
+    ) {
+        fun matches(file: File): Boolean =
+            size == file.length() && (modified == 0L || modified == file.lastModified())
+    }
 
     fun hashes(context: Context): MutableMap<String, HashEntry> {
         val raw = prefs(context).getString(KEY_HASHES, null) ?: return mutableMapOf()
@@ -29,7 +42,8 @@ object SecurityHashStore {
                         map[key] = HashEntry(
                             sha256 = sha,
                             size = item.optLong("size"),
-                            path = item.optString("path")
+                            path = item.optString("path"),
+                            modified = item.optLong("mtime", 0L)
                         )
                     }
                 }
@@ -50,6 +64,7 @@ object SecurityHashStore {
                     put("sha", entry.sha256)
                     put("size", entry.size)
                     put("path", entry.path)
+                    put("mtime", entry.modified)
                 }
             )
         }
@@ -59,7 +74,7 @@ object SecurityHashStore {
     /** Hash guardado para o app, se o APK no disco ainda tiver o mesmo tamanho. */
     fun cachedHash(context: Context, packageName: String, apk: File): String? {
         val entry = hashes(context)[packageName] ?: return null
-        return if (entry.size == apk.length()) entry.sha256 else null
+        return if (entry.matches(apk)) entry.sha256 else null
     }
 
     fun verdicts(context: Context): MutableMap<String, VtVerdict> {

@@ -3,14 +3,18 @@ package com.sysscan.repair.updater
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 data class UpdateInfo(
     val latestVersion: String,
@@ -24,12 +28,41 @@ sealed class UpdateCheckResult {
     data class Failed(val reason: String) : UpdateCheckResult()
 }
 
+/** Desfecho da tentativa de instalar o APK baixado. */
+sealed class InstallOutcome {
+    /** O instalador do sistema foi acionado (o usuário ainda precisa confirmar). */
+    data object Started : InstallOutcome()
+
+    /** O APK baixado não tem a mesma assinatura do app instalado: foi recusado. */
+    data object SignatureMismatch : InstallOutcome()
+
+    /** Arquivo ausente/vazio ou não é um APK do SysScan. */
+    data object InvalidFile : InstallOutcome()
+
+    data class Failed(val reason: String) : InstallOutcome()
+}
+
 object UpdateChecker {
 
     const val GITHUB_REPO = "joaomsninvestimentos-cloud/sysscan"
 
     private const val API_URL = "https://api.github.com/repos/$GITHUB_REPO/releases/latest"
     private const val USER_AGENT = "SysScan-Android"
+
+    /** Limite de tamanho do APK de atualização (proteção contra download inesperado). */
+    private const val MAX_APK_BYTES = 120L * 1024 * 1024
+
+    /**
+     * Hosts aceitos em toda a cadeia de requisições. O GitHub redireciona o download do
+     * asset para hosts de conteúdo; qualquer outro destino é recusado.
+     */
+    private val ALLOWED_HOSTS = setOf(
+        "api.github.com",
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "codeload.github.com"
+    )
 
     fun check(context: Context): UpdateCheckResult {
         val current = currentVersion(context)
@@ -74,8 +107,15 @@ object UpdateChecker {
                     onResult(Result.failure(Exception("Download HTTP ${conn.responseCode}")))
                     return@Thread
                 }
+                val declared = conn.contentLengthLong
+                if (declared > MAX_APK_BYTES) {
+                    onResult(Result.failure(Exception("APK maior que o limite permitido")))
+                    return@Thread
+                }
                 conn.inputStream.use { input ->
-                    file.outputStream().use { output -> input.copyTo(output) }
+                    file.outputStream().use { output ->
+                        copyLimited(input, output, MAX_APK_BYTES)
+                    }
                 }
                 if (file.length() == 0L) {
                     onResult(Result.failure(Exception("Arquivo de atualização vazio")))
@@ -86,6 +126,18 @@ object UpdateChecker {
                 onResult(Result.failure(e))
             }
         }.start()
+    }
+
+    private fun copyLimited(input: InputStream, output: java.io.OutputStream, limit: Long) {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > limit) throw IllegalStateException("APK maior que o limite permitido")
+            output.write(buffer, 0, read)
+        }
     }
 
     fun canInstallPackages(context: Context): Boolean {
@@ -107,15 +159,83 @@ object UpdateChecker {
         }
     }
 
-    fun installApk(context: Context, file: File): Boolean {
-        if (!file.exists() || file.length() == 0L) return false
+    /**
+     * Instala o APK baixado **somente** se ele for o mesmo app assinado com a mesma chave do
+     * app instalado. Sem essa checagem, qualquer release comprometida (ou um APK trocado no
+     * cache) viraria execução de código no aparelho.
+     */
+    fun installApk(context: Context, file: File): InstallOutcome {
+        if (!file.exists() || file.length() == 0L) return InstallOutcome.InvalidFile
+        if (!archiveMatchesInstalledSignature(context, file)) {
+            return InstallOutcome.SignatureMismatch
+        }
         return try {
             installViaSession(context, file)
-            true
-        } catch (_: Exception) {
-            installViaIntent(context, file)
+            InstallOutcome.Started
+        } catch (e: Exception) {
+            if (installViaIntent(context, file)) {
+                InstallOutcome.Started
+            } else {
+                InstallOutcome.Failed(e.javaClass.simpleName)
+            }
         }
     }
+
+    /**
+     * Compara a assinatura do APK baixado com a do app instalado.
+     * Aceita rotação de chave (basta uma assinatura em comum entre os conjuntos).
+     */
+    fun archiveMatchesInstalledSignature(context: Context, file: File): Boolean {
+        val installed = runCatching {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            certificateHashes(
+                context.packageManager.getPackageInfo(context.packageName, flags)
+            )
+        }.getOrNull() ?: return false
+
+        val archive = runCatching {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
+                ?: return false
+            if (info.packageName != context.packageName) return false
+            certificateHashes(info)
+        }.getOrNull() ?: return false
+
+        return installed.intersect(archive).isNotEmpty()
+    }
+
+    private fun certificateHashes(info: PackageInfo?): Set<String>? {
+        if (info == null) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return null
+            val signers = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+            return signers?.mapNotNull { signature ->
+                signature?.toByteArray()?.let { sha256Hex(it) }
+            }?.toSet()
+        }
+        @Suppress("DEPRECATION")
+        val signatures = info.signatures ?: return null
+        return signatures.mapNotNull { signature ->
+            signature?.toByteArray()?.let { sha256Hex(it) }
+        }.toSet()
+    }
+
+    private fun sha256Hex(value: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(value).joinToString("") { "%02x".format(it) }
 
     private fun installViaSession(context: Context, file: File) {
         val installer = context.packageManager.packageInstaller
@@ -182,7 +302,7 @@ object UpdateChecker {
         val conn = openFollowing(url)
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         if (conn.responseCode == 200) {
-            conn.inputStream.bufferedReader().readText()
+            conn.inputStream.bufferedReader().use { it.readText() }
         } else {
             null
         }
@@ -190,6 +310,11 @@ object UpdateChecker {
         null
     }
 
+    /**
+     * Abre a URL seguindo redirecionamentos **apenas** para hosts conhecidos do GitHub e
+     * somente por HTTPS. Antes, qualquer `Location` era seguido, então um redirect podia
+     * levar o download para fora do domínio oficial.
+     */
     private fun openFollowing(startUrl: String): HttpURLConnection {
         var current = startUrl
         repeat(6) {
@@ -202,9 +327,15 @@ object UpdateChecker {
             conn.readTimeout = 60_000
             val code = conn.responseCode
             if (code in 300..399) {
-                val next = conn.getHeaderField("Location") ?: return conn
-                current = if (next.startsWith("http")) next else URL(URL(current), next).toString()
+                val next = conn.getHeaderField("Location")
+                    ?: return conn
                 conn.disconnect()
+                val resolved = if (next.startsWith("http")) next else URL(URL(current), next).toString()
+                val parsed = URL(resolved)
+                if (parsed.protocol != "https" || parsed.host !in ALLOWED_HOSTS) {
+                    throw IllegalStateException("Redirecionamento não permitido: ${parsed.host}")
+                }
+                current = resolved
             } else {
                 return conn
             }

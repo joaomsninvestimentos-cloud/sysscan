@@ -22,4 +22,12 @@
     <color name="score_circle_ok">#2E7D32</color>
     <color name="score_circle_warn">#F57C00</color>
     <color name="score_circle_crit">#C62828</color>
+
+    <!-- Cabeçalho e gráfico de histórico -->
+    <color name="header_subtitle">#C8E6D9</color>
+    <color name="chart_line">#0B6E4F</color>
+    <color name="chart_dot">#F4A261</color>
+    <color name="chart_grid">#330B6E4F</color>
+    <color name="chart_baseline">#225F6368</color>
+    <color name="chart_label">#5F6368</color>
 </resources>

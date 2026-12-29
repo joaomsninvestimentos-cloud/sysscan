@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
+import com.sysscan.repair.R
 import com.sysscan.repair.databinding.ItemScanCheckBinding
 import com.sysscan.repair.model.ScanCheck
 import com.sysscan.repair.model.ScanSeverity
@@ -74,7 +75,7 @@ class ScanResultsAdapter(
             }
             check.fixId != null && check.severity != ScanSeverity.OK -> {
                 binding.btnFix.visibility = View.VISIBLE
-                binding.btnFix.text = "Corrigir"
+                binding.btnFix.setText(R.string.results_fix)
                 binding.btnFix.setOnClickListener { onFix(check) }
                 binding.fixedIcon.visibility = View.GONE
             }

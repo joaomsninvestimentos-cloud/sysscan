@@ -2,12 +2,21 @@ package com.sysscan.repair.diag
 
 import android.content.Context
 import com.sysscan.repair.model.ScanCheck
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.sysscan.repair.model.ScanCheckBuilder
 import com.sysscan.repair.model.ScanCategory
 
 class SystemDiagnostics(private val context: Context) {
 
-    fun runAll(onProgress: (done: Int, total: Int, label: String) -> Unit): List<ScanCheck> {
+    /**
+     * Roda todos os módulos em sequência. É `suspend` para poder ser cancelada: entre módulos
+     * checamos a corrotina, então sair da tela no meio da varredura interrompe o trabalho em
+     * vez de continuar consumindo CPU/bateria até o fim.
+     */
+    suspend fun runAll(
+        onProgress: (done: Int, total: Int, label: String) -> Unit
+    ): List<ScanCheck> {
         val checks = mutableListOf<ScanCheck>()
         val modules: List<Pair<String, () -> List<ScanCheck>>> = listOf(
             "Verificando bateria" to {
@@ -50,6 +59,7 @@ class SystemDiagnostics(private val context: Context) {
 
         val totalModules = modules.size
         modules.forEachIndexed { index, (label, block) ->
+            currentCoroutineContext().ensureActive()
             onProgress(index, totalModules, label)
             checks += try {
                 block()

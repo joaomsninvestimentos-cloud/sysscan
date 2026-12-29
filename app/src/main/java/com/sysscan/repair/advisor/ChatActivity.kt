@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -19,6 +20,7 @@ class ChatActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityChatBinding
     private lateinit var adapter: ChatAdapter
+    private val viewModel: ChatViewModel by viewModels()
     private var snapshot: ScanSnapshot? = null
     private var battery: BatteryUsageReport? = null
     private var security: SecurityResultsStore.StoredScan? = null
@@ -54,7 +56,13 @@ class ChatActivity : AppCompatActivity() {
         }
         binding.chipVirus.setOnClickListener { sendText(getString(R.string.chat_chip_virus)) }
 
-        addBot(DeviceAdvisor.greeting(snapshot, battery, security))
+        if (viewModel.greetingAdded) {
+            adapter.submitAll(viewModel.messages)
+            scrollToEnd()
+        } else {
+            viewModel.greetingAdded = true
+            addBot(DeviceAdvisor.greeting(snapshot, battery, security))
+        }
     }
 
     override fun onResume() {
@@ -77,12 +85,16 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun addUser(text: String) {
-        adapter.add(ChatMessage(text, fromUser = true))
-        scrollToEnd()
+        add(ChatMessage(text, fromUser = true))
     }
 
     private fun addBot(text: String) {
-        adapter.add(ChatMessage(text, fromUser = false))
+        add(ChatMessage(text, fromUser = false))
+    }
+
+    private fun add(message: ChatMessage) {
+        viewModel.messages.add(message)
+        adapter.add(message)
         scrollToEnd()
     }
 
@@ -106,6 +118,13 @@ private class ChatAdapter : RecyclerView.Adapter<ChatAdapter.VH>() {
     fun add(message: ChatMessage) {
         items.add(message)
         notifyItemInserted(items.lastIndex)
+    }
+
+    /** Restaura a conversa já existente (ex.: depois de girar a tela). */
+    fun submitAll(messages: List<ChatMessage>) {
+        items.clear()
+        items.addAll(messages)
+        notifyDataSetChanged()
     }
 
     override fun getItemCount(): Int = items.size

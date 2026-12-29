@@ -39,6 +39,11 @@ object FixRegistry {
             "network_dns_fix", "Abrir configurações de rede", openSettingsIntent =
             Settings.ACTION_WIFI_SETTINGS
         ),
+        // Usado pelo NetworkDiagnostic quando não há rede ativa/sem internet.
+        "network_open_settings" to FixDefinition(
+            "network_open_settings", "Abrir configurações de rede", openSettingsIntent =
+            Settings.ACTION_WIRELESS_SETTINGS
+        ),
         "sensor_verify" to FixDefinition(
             "sensor_verify", "Verificar sensores", openSettingsIntent =
             Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS

@@ -102,6 +102,10 @@ object BatteryLiveMeter {
      * Normaliza o valor de CURRENT_NOW. A maioria dos aparelhos reporta µA
      * (ex.: 480000 = 480 mA), mas alguns fabricantes reportam mA direto.
      * O sinal varia (negativo = descarga em parte dos aparelhos), por isso usamos o módulo.
+     *
+     * A heurística de unidade é ambígua para correntes baixas: 15 mA reportados em µA
+     * (15.000) caem no ramo "já é mA" e apareceriam como 15.000 mA. Por isso qualquer
+     * resultado fora da faixa plausível é tratado como **indisponível** em vez de exibido.
      */
     private fun currentToMillis(raw: Int?): Double? {
         if (raw == null) return null
@@ -109,8 +113,13 @@ object BatteryLiveMeter {
         val magnitude = abs(raw).toDouble()
         if (magnitude < 1.0) return null
         // Valores abaixo de 20.000 (20.000 µA = 20 mA) indicam que a unidade já é mA.
-        return if (magnitude < 20_000.0) magnitude else magnitude / 1000.0
+        val millis = if (magnitude < 20_000.0) magnitude else magnitude / 1000.0
+        return millis.takeIf { it in MIN_PLAUSIBLE_MA..MAX_PLAUSIBLE_MA }
     }
+
+    /** Faixa plausível para a corrente de um celular (carga rápida chega a ~8 A). */
+    private const val MIN_PLAUSIBLE_MA = 1.0
+    private const val MAX_PLAUSIBLE_MA = 12_000.0
 
     private fun autonomyHours(
         chargeCounterUah: Long?,

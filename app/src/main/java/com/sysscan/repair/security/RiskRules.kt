@@ -79,7 +79,16 @@ object RiskRules {
         "android.permission.READ_CALENDAR",
         "android.permission.WRITE_CALENDAR",
         "android.permission.GET_ACCOUNTS",
-        "android.permission.MANAGE_EXTERNAL_STORAGE",
+        "android.permission.MANAGE_EXTERNAL_STORAGE"
+    )
+
+    /**
+     * Permissões de "poder especial": não são permissões de runtime pedidas ao usuário, e sim
+     * declarações de serviço (BIND_*) ou acessos especiais (appops). Aparecem em teclados,
+     * launchers e wallets legítimos, então não podem entrar na contagem de "permissões
+     * sensíveis" — isso gerava falso positivo e ruído na ficha do app.
+     */
+    private val SPECIAL_PERMISSIONS = setOf(
         "android.permission.PACKAGE_USAGE_STATS",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.REQUEST_INSTALL_PACKAGES",
@@ -87,16 +96,21 @@ object RiskRules {
         "android.permission.BIND_ACCESSIBILITY_SERVICE",
         "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
         "android.permission.BIND_DEVICE_ADMIN",
-        "android.permission.BIND_VPN_SERVICE"
+        "android.permission.BIND_VPN_SERVICE",
+        "android.permission.BIND_INPUT_METHOD"
     )
 
-    /** Permissões mostradas na ficha do app como "sensíveis". */
+    /** Permissões mostradas na ficha do app como "sensíveis" (de runtime, pedidas ao usuário). */
     fun dangerousPermissions(permissions: Set<String>): List<String> =
         permissions.filter {
             it in SMS_PERMISSIONS || it in CALL_PERMISSIONS || it in LOCATION_PERMISSIONS ||
                 it in CONTACT_PERMISSIONS || it in OTHER_DANGEROUS ||
                 it == RECORD_AUDIO || it == CAMERA
         }.sorted()
+
+    /** Poderes declarados que não passam pelo diálogo de permissões (BIND ou appops). */
+    fun specialPermissions(permissions: Set<String>): List<String> =
+        permissions.filter { it in SPECIAL_PERMISSIONS }.sorted()
 
     // ---------------------------------------------------------------- nomes
 

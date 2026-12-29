@@ -130,18 +130,26 @@ class SecurityViewModel(application: Application) : AndroidViewModel(application
      * continuar rápida e econômica.
      */
     private suspend fun hashFor(context: android.content.Context, packageName: String): String? {
-        val cached = SecurityHashStore.hashes(context)[packageName]
-        if (cached != null) return cached.sha256
         val apkPath = _state.value.report?.apps
             ?.firstOrNull { it.packageName == packageName }
             ?.apkPath
             ?: return null
         if (apkPath.isBlank()) return null
+        val file = java.io.File(apkPath)
+        // O cache só vale se o APK no disco ainda for o mesmo arquivo (tamanho + mtime):
+        // antes o hash era reaproveitado só pelo nome do pacote, e uma atualização do app
+        // enviava ao VirusTotal o veredito de um APK que já não existia.
+        val cached = SecurityHashStore.hashes(context)[packageName]
+        if (cached != null && cached.matches(file)) return cached.sha256
         return withContext(Dispatchers.IO) {
-            val file = java.io.File(apkPath)
             val sha = ApkInspector.sha256(file) ?: return@withContext null
             val entries = SecurityHashStore.hashes(context)
-            entries[packageName] = SecurityHashStore.HashEntry(sha, file.length(), apkPath)
+            entries[packageName] = SecurityHashStore.HashEntry(
+                sha256 = sha,
+                size = file.length(),
+                path = apkPath,
+                modified = file.lastModified()
+            )
             SecurityHashStore.saveHashes(context, entries)
             sha
         }

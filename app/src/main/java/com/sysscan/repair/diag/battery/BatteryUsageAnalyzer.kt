@@ -29,6 +29,10 @@ import java.util.concurrent.TimeUnit
  */
 class BatteryUsageAnalyzer(private val context: Context) {
 
+    /** true quando o Android não entregou eventos e usamos o resumo diário. */
+    internal var usedDailyFallback: Boolean = false
+        private set
+
     /**
      * @param windowHours janela de análise em horas (1, 6, 24...).
      * @param live leitura de energia já feita (para não medir duas vezes).
@@ -40,6 +44,7 @@ class BatteryUsageAnalyzer(private val context: Context) {
         live: BatteryLiveReading? = null,
         networkProbeLimit: Int = 25
     ): BatteryUsageReport {
+        usedDailyFallback = false
         val now = System.currentTimeMillis()
         val windowMs = TimeUnit.HOURS.toMillis(windowHours.toLong().coerceAtLeast(1L))
         val start = now - windowMs
@@ -69,7 +74,7 @@ class BatteryUsageAnalyzer(private val context: Context) {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return emptyReport(now, windowHours, reading, observedMahPerHour)
 
-        val usage = queryForeground(usm, start, now)
+        val usage = queryUsage(usm, start, now)
         if (usage.isEmpty()) {
             return BatteryUsageReport(
                 generatedAt = now,
@@ -83,8 +88,6 @@ class BatteryUsageAnalyzer(private val context: Context) {
             )
         }
 
-        val sessions = countSessions(usm, start, now)
-
         val candidates = usage.entries
             .filter { it.value.foregroundMs > 0L || it.value.lastUsed > 0L }
             .sortedByDescending { it.value.foregroundMs }
@@ -96,7 +99,7 @@ class BatteryUsageAnalyzer(private val context: Context) {
         for (packageName in candidates) {
             val info = applicationInfo(packageName) ?: continue
             val data = usage[packageName] ?: continue
-            val sessionCount = sessions[packageName] ?: 0
+            val sessionCount = data.sessions
 
             val (mobileBytes, wifiBytes) = if (probed.contains(packageName)) {
                 networkBytes(info.uid, start, now)
@@ -163,6 +166,17 @@ class BatteryUsageAnalyzer(private val context: Context) {
                 .thenByDescending { it.foregroundMs }
         )
 
+        val notes = buildNotes(
+            reading, observedMahPerHour, probed.size, candidates.size
+        ).toMutableList()
+        if (usedDailyFallback) {
+            notes.add(
+                "Este aparelho não liberou os eventos detalhados de uso: os tempos de tela " +
+                    "vêm do resumo diário do Android e podem cobrir um período maior que a " +
+                    "janela escolhida."
+            )
+        }
+
         return BatteryUsageReport(
             generatedAt = now,
             windowHours = windowHours,
@@ -171,7 +185,7 @@ class BatteryUsageAnalyzer(private val context: Context) {
             live = reading,
             observedMahPerHour = observedMahPerHour,
             windowMah = windowMah,
-            notes = buildNotes(reading, observedMahPerHour, probed.size, candidates.size)
+            notes = notes
         )
     }
 
@@ -222,55 +236,109 @@ class BatteryUsageAnalyzer(private val context: Context) {
         return notes
     }
 
-    internal data class ForegroundData(val foregroundMs: Long, val lastUsed: Long)
+    /** Agregado de uso de um pacote dentro da janela analisada. */
+    internal data class UsageAggregate(
+        val foregroundMs: Long,
+        val lastUsed: Long,
+        val sessions: Int
+    )
 
-    private fun queryForeground(
+    /**
+     * Tempo em primeiro plano, último uso e número de aberturas **dentro da janela**.
+     *
+     * Usa `queryEvents` e pareia MOVE_TO_FOREGROUND/MOVE_TO_BACKGROUND, porque
+     * `queryUsageStats(INTERVAL_DAILY, ...)` devolve o agregado do **dia inteiro**: a janela
+     * de 1h mostrava o dia todo e a de 24h podia somar dois dias (tempo de tela dobrado).
+     *
+     * Se o aparelho não fornecer eventos, cai no resumo diário e sinaliza a limitação
+     * ([usedDailyFallback]) para a interface avisar o usuário.
+     */
+    private fun queryUsage(
         usm: UsageStatsManager,
         start: Long,
         end: Long
-    ): Map<String, ForegroundData> {
-        val grouped = HashMap<String, ForegroundData>()
-        try {
-            @Suppress("DEPRECATION")
-            val stats = usm.queryUsageStats(
-                UsageStatsManager.INTERVAL_DAILY, start, end
-            ) ?: return grouped
-            for (stat in stats) {
-                val packageName = stat.packageName
-                if (!packageName.isNullOrBlank() && packageName != "android") {
-                    val previous = grouped[packageName]
-                    val foreground = stat.totalTimeInForeground.coerceAtLeast(0L)
-                    grouped[packageName] = ForegroundData(
-                        foregroundMs = (previous?.foregroundMs ?: 0L) + foreground,
-                        lastUsed = maxOf(previous?.lastUsed ?: 0L, stat.lastTimeUsed)
-                    )
-                }
-            }
-        } catch (_: Exception) {
-            // sem permissão ou serviço indisponível: devolve o que já foi agrupado
-        }
-        return grouped
-    }
+    ): Map<String, UsageAggregate> {
+        val aggregates = HashMap<String, UsageAggregate>()
 
-    private fun countSessions(usm: UsageStatsManager, start: Long, end: Long): Map<String, Int> {
-        val counts = HashMap<String, Int>()
+        fun addForeground(packageName: String, millis: Long) {
+            val previous = aggregates[packageName]
+            aggregates[packageName] = UsageAggregate(
+                foregroundMs = (previous?.foregroundMs ?: 0L) + millis,
+                lastUsed = previous?.lastUsed ?: 0L,
+                sessions = previous?.sessions ?: 0
+            )
+        }
+
+        fun addOpen(packageName: String, timestamp: Long) {
+            val previous = aggregates[packageName]
+            aggregates[packageName] = UsageAggregate(
+                foregroundMs = previous?.foregroundMs ?: 0L,
+                lastUsed = maxOf(previous?.lastUsed ?: 0L, timestamp),
+                sessions = (previous?.sessions ?: 0) + 1
+            )
+        }
+
         try {
             val events = usm.queryEvents(start, end)
             val event = UsageEvents.Event()
+            val resumedAt = HashMap<String, Long>()
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                val type = event.eventType
-                val isResume = type == UsageEvents.Event.MOVE_TO_FOREGROUND ||
-                    type == UsageEvents.Event.ACTIVITY_RESUMED
                 val packageName = event.packageName
-                if (isResume && !packageName.isNullOrBlank() && packageName != "android") {
-                    counts[packageName] = (counts[packageName] ?: 0) + 1
+                if (packageName.isNullOrBlank() || packageName == "android") continue
+                when (event.eventType) {
+                    // MOVE_TO_* são equivalentes a ACTIVITY_RESUMED/PAUSED e existem desde
+                    // a API 21 (os novos só a partir da 29).
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                        addOpen(packageName, event.timeStamp)
+                        resumedAt.putIfAbsent(packageName, event.timeStamp)
+                    }
+                    UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                        val began = resumedAt.remove(packageName) ?: continue
+                        addForeground(packageName, (event.timeStamp - began).coerceAtLeast(0L))
+                    }
                 }
             }
+            // Apps que continuavam na frente quando a janela terminou.
+            for ((packageName, began) in resumedAt) {
+                addForeground(packageName, (end - began).coerceAtLeast(0L))
+            }
         } catch (_: Exception) {
-            // eventos indisponíveis: segue sem a contagem de sessões
+            aggregates.clear()
         }
-        return counts
+
+        if (aggregates.isNotEmpty()) return aggregates
+
+        usedDailyFallback = true
+        return queryDailySummary(usm, start, end)
+    }
+
+    /** Plano B: resumo por dia do Android (menos preciso, mas melhor que nada). */
+    private fun queryDailySummary(
+        usm: UsageStatsManager,
+        start: Long,
+        end: Long
+    ): Map<String, UsageAggregate> {
+        val result = HashMap<String, UsageAggregate>()
+        try {
+            @Suppress("DEPRECATION")
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
+                ?: return result
+            for (stat in stats) {
+                val packageName = stat.packageName
+                if (packageName.isNullOrBlank() || packageName == "android") continue
+                val previous = result[packageName]
+                result[packageName] = UsageAggregate(
+                    foregroundMs = (previous?.foregroundMs ?: 0L) +
+                        stat.totalTimeInForeground.coerceAtLeast(0L),
+                    lastUsed = maxOf(previous?.lastUsed ?: 0L, stat.lastTimeUsed),
+                    sessions = 0
+                )
+            }
+        } catch (_: Exception) {
+            // sem permissão ou serviço indisponível
+        }
+        return result
     }
 
     /** Bytes (móvel, Wi-Fi) trafegados pelo UID na janela. Requer PACKAGE_USAGE_STATS. */
