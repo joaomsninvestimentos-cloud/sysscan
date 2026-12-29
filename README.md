@@ -346,3 +346,12 @@ não teriam efeito em app comum e foram removidas do manifest.
 - compileSdk 34, targetSdk 34, minSdk 24 (Android 7.0+)
 - Material Components, ViewModel + StateFlow, Coroutines, ViewBinding
 - Versão atual: 3.4.0 (sem root)
+
+## Licença
+
+MIT — uso, cópia, modificação e redistribuição livres, inclusive comerciais, sem custo e
+sem obrigação de abrir o código derivado. A única exigência é manter o aviso de copyright.
+Veja [LICENSE](LICENSE). O software é fornecido "como está", sem garantias.
+
+Se você publicar um fork na Play Store, troque `applicationId`
+(`app/build.gradle.kts`) para não conflitar com esta versão.
