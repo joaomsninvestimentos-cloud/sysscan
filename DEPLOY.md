@@ -3,7 +3,7 @@
 Este guia explica a **ordem correta** do fluxo para que uma única atualização no
 código gere o APK, publique nas plataformas e atualize o app instalado no celular.
 
-> Versão atual: **3.4.0** — o SysScan não requer nem solicita acesso root. O APK é
+> Versão atual: **3.4.1** — o SysScan não requer nem solicita acesso root. O APK é
 > compilado e assinado automaticamente pelo GitHub Actions.
 
 ## Visão geral
@@ -80,16 +80,16 @@ git add .
 git commit -m "feat: nova funcionalidade"
 git push
 
-# Versão da nova atualização (o app está na 3.4.0)
-git tag v3.4.1
-git push origin v3.4.1
+# Versão da nova atualização (o app está na 3.4.1)
+git tag v3.4.2
+git push origin v3.4.2
 ```
 
 Antes de criar a tag, atualize o `versionName` em `app/build.gradle.kts` (e o `versionCode`).
 O workflow **falha de propósito** se a tag não bater com o `versionName`: sem essa checagem,
 uma Release com versão divergente faz o app baixar e reinstalar o mesmo APK em loop.
 
-O workflow `build-release.yml` roda, compila, assina e publica a Release `v3.4.1` com
+O workflow `build-release.yml` roda, compila, assina e publica a Release `v3.4.2` com
 `SysScan.apk` e `SysScan.apk.sha256` anexados. Não é preciso ter JDK nem Android SDK na
 máquina: o build acontece no runner do GitHub.
 
@@ -128,7 +128,7 @@ https://api.github.com/repos/joaomsninvestimentos-cloud/sysscan/releases/latest
   (conceda uma vez para o SysScan).
 
 > A comparação usa a tag da Release (sem o prefixo `v`) contra o
-> `versionName` do app. Ex.: tag `v3.4.1` atualiza um app na versão `3.4.0`.
+> `versionName` do app. Ex.: tag `v3.4.2` atualiza um app na versão `3.4.1`.
 
 ## Como aplicar o mesmo fluxo a outro app
 

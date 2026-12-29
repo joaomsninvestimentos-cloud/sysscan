@@ -314,10 +314,10 @@ Depois de compilar, assine manualmente:
 ```bash
 zipalign -f 4 app/build/outputs/apk/release/app-release-unsigned.apk dist/app-aligned.apk
 apksigner sign --ks release.keystore --ks-key-alias sysscan \
-  --out dist/SysScan-v3.4.0-release.apk dist/app-aligned.apk
+  --out dist/SysScan-v3.4.1-release.apk dist/app-aligned.apk
 ```
 
-O APK assinado fica em `dist/SysScan-v3.4.0-release.apk` e já pode ser instalado.
+O APK assinado fica em `dist/SysScan-v3.4.1-release.apk` e já pode ser instalado.
 No dia a dia não é preciso fazer isso na mão: o GitHub Actions assina e publica a
 Release quando você cria uma tag (veja `DEPLOY.md`).
 
@@ -355,7 +355,11 @@ não teriam efeito em app comum e foram removidas do manifest.
 - Kotlin 1.9.24, Android Gradle Plugin 8.3.2, Gradle 8.7
 - compileSdk 34, targetSdk 34, minSdk 24 (Android 7.0+)
 - Material Components, ViewModel + StateFlow, Coroutines, ViewBinding
-- Versão atual: 3.4.0 (sem root)
+- Versão atual: 3.4.1 (sem root)
+
+## Histórico de versões
+
+O que mudou em cada versão está em [CHANGELOG.md](CHANGELOG.md).
 
 ## Licença
 
