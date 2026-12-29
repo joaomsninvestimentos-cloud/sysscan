@@ -2,11 +2,12 @@ package com.sysscan.repair.history
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.content.ContextCompat
+import com.sysscan.repair.R
 import kotlin.math.max
 import kotlin.math.min
 
@@ -16,34 +17,35 @@ class ScoreChartView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    // As cores vêm de recursos (values/values-night) para o gráfico acompanhar o tema.
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = dp(3f)
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Color.parseColor("#0B6E4F")
+        color = ContextCompat.getColor(context, R.color.chart_line)
     }
 
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#F4A261")
+        color = ContextCompat.getColor(context, R.color.chart_dot)
     }
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f
-        color = Color.parseColor("#330B6E4F")
+        color = ContextCompat.getColor(context, R.color.chart_grid)
     }
 
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = sp(10f)
-        color = Color.parseColor("#5F6368")
+        color = ContextCompat.getColor(context, R.color.chart_label)
     }
 
     private val baselinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1f
-        color = Color.parseColor("#225F6368")
+        color = ContextCompat.getColor(context, R.color.chart_baseline)
     }
 
     var entries: List<ScanHistoryEntry> = emptyList()
@@ -55,7 +57,10 @@ class ScoreChartView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (entries.size < 1) {
-            canvas.drawText("Sem dados suficientes ainda", width / 2f - dp(60f), height / 2f, labelPaint)
+            val text = context.getString(R.string.chart_empty)
+            val x = (width - labelPaint.measureText(text)) / 2f
+            val y = height / 2f - (labelPaint.descent() + labelPaint.ascent()) / 2f
+            canvas.drawText(text, x.coerceAtLeast(0f), y, labelPaint)
             return
         }
 

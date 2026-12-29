@@ -237,6 +237,9 @@ class SecurityActivity : AppCompatActivity() {
         append(if (powers.isEmpty()) "nenhum" else powers.joinToString(", "))
         append("\n")
         append("Permissões sensíveis: ").append(app.permissionsLabel()).append("\n")
+        app.specialPermissionsLabel()?.let {
+            append("Poderes declarados: ").append(it).append("\n")
+        }
         app.batteryLabel()?.let { append("Bateria: ").append(it).append("\n") }
 
         append("\nIndícios encontrados:\n")

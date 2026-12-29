@@ -43,7 +43,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/scan_subtitle"
-                    android:textColor="#C8E6D9"
+                    android:textColor="@color/header_subtitle"
                     android:textSize="14sp" />
             </LinearLayout>
 

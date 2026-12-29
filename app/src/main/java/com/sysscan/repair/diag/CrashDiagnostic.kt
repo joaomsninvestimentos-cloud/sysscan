@@ -31,34 +31,66 @@ class CrashDiagnostic(private val context: Context) {
         val now = System.currentTimeMillis()
         val windowMs = TimeUnit.HOURS.toMillis(24)
         val events = mutableListOf<Pair<String, Long>>()
+        var readableTags = 0
+        var blockedTags = 0
 
         for (tag in crashTags) {
-            var entry = dropBox.getNextEntry(tag, now - windowMs)
-            while (entry != null) {
-                val e = entry
-                events.add(tag to e.timeMillis)
-                entry = dropBox.getNextEntry(tag, e.timeMillis + 1)
+            try {
+                var entry = dropBox.getNextEntry(tag, now - windowMs)
+                readableTags++
+                while (entry != null) {
+                    val e = entry
+                    events.add(tag to e.timeMillis)
+                    entry = dropBox.getNextEntry(tag, e.timeMillis + 1)
+                }
+            } catch (_: SecurityException) {
+                // Sem READ_LOGS o Android entrega apenas parte dos registros. Não podemos
+                // concluir "não houve falhas" a partir de uma leitura negada.
+                blockedTags++
+            } catch (_: Exception) {
+                blockedTags++
             }
+        }
+
+        if (readableTags == 0) {
+            results.add(
+                ScanCheckBuilder.info(
+                    "crash_count", ScanCategory.APPS, "Estabilidade dos apps",
+                    "Este aparelho não libera o registro de falhas para apps comuns " +
+                        "($blockedTags registro(s) bloqueado(s)). Isso não significa que está " +
+                        "tudo bem: acompanhe se algum app fecha sozinho."
+                )
+            )
+            return results
         }
 
         val total = events.size
         val appCrashes = events.count { it.first.contains("crash") && !it.first.contains("server") }
         val anrs = events.count { it.first.contains("anr") }
 
+        val partialNote = if (blockedTags > 0) {
+            " Leitura parcial: $blockedTags registro(s) não puderam ser lidos."
+        } else {
+            ""
+        }
+
         results.add(
             when {
                 total == 0 -> ScanCheckBuilder.ok(
                     "crash_count", ScanCategory.APPS, "Estabilidade dos apps",
-                    "Nenhuma falha ou travamento registrado nas últimas 24 horas."
+                    "Nenhuma falha ou travamento registrado nas últimas 24 horas." + partialNote
                 )
                 total <= 2 -> ScanCheckBuilder.info(
                     "crash_count", ScanCategory.APPS, "Estabilidade dos apps",
-                    "$total ocorrência(s) de falha/travamento nas últimas 24h ($appCrashes crash(es), $anrs ANR(s))."
+                    "$total ocorrência(s) de falha/travamento nas últimas 24h " +
+                        "($appCrashes crash(es), $anrs ANR(s))." + partialNote
                 )
                 else -> ScanCheckBuilder.warning(
                     "crash_count", ScanCategory.APPS, "Falhas recorrentes",
-                    "$total ocorrência(s) de falha/travamento nas últimas 24h ($appCrashes crash(es), $anrs ANR(s)). " +
-                        "Falhas repetidas indicam instabilidade.", "apps_stability_fix"
+                    "$total ocorrência(s) de falha/travamento nas últimas 24h " +
+                        "($appCrashes crash(es), $anrs ANR(s)). " +
+                        "Falhas repetidas indicam instabilidade." + partialNote,
+                    "apps_stability_fix"
                 )
             }
         )

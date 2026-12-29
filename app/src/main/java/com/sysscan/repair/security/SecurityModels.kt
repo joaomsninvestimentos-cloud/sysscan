@@ -88,6 +88,8 @@ data class AppSecurityReport(
     val deviceAdmin: Boolean,
     val drawOverlays: Boolean,
     val dangerousPermissions: List<String>,
+    /** Poderes declarados via BIND ou appops (não são permissões de runtime). */
+    val specialPermissions: List<String> = emptyList(),
     val signals: List<RiskSignal>,
     val score: Int,
     val level: RiskLevel,
@@ -107,6 +109,11 @@ data class AppSecurityReport(
     } else {
         dangerousPermissions.joinToString(", ") { it.removePrefix("android.permission.") }
     }
+
+    /** Poderes especiais declarados (para a ficha não misturar com permissões de runtime). */
+    fun specialPermissionsLabel(): String? = specialPermissions
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(", ") { it.removePrefix("android.permission.") }
 
     fun batteryLabel(): String? {
         val share = batteryShare ?: return null

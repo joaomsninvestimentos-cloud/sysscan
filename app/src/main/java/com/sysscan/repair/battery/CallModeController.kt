@@ -74,8 +74,11 @@ class CallModeController(
         }
 
         binding.callApps.text = buildAppsText()
-        binding.callTips.text = CallModeHelper.tips(reading ?: return, apps) +
-            "\n\n" + activity.getString(R.string.call_mode_scan_hint)
+        // Sem leitura de corrente ainda mostramos o checklist: antes o `return` aqui deixava
+        // a área de dicas vazia na primeira abertura do diálogo.
+        val tips = reading?.let { CallModeHelper.tips(it, apps) }
+            ?: activity.getString(R.string.call_mode_live_unavailable)
+        binding.callTips.text = tips + "\n\n" + activity.getString(R.string.call_mode_scan_hint)
 
         binding.btnCallMeasure.isEnabled = !measuring
     }

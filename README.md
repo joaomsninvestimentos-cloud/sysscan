@@ -109,6 +109,15 @@ automaticamente. Por isso ela aponta **indícios explicados** e leva o usuário 
 (desinstalar, revogar acessibilidade, trocar senhas). Usa as mesmas `QUERY_ALL_PACKAGES` e
 `PACKAGE_USAGE_STATS` que o app já declarava.
 
+### Como o score de saúde é calculado
+
+O score começa em 100 e desconta um peso **fixo** por verificação:
+`crítico = 25`, `atenção = 8`, `informativo = 1`, `ok = 0` (`model/ScanModels.kt`).
+O peso não é dividido pelo tamanho da varredura, então o número representa o estado do
+aparelho e não a quantidade de checagens: **um item crítico nunca aparece como "verde"**.
+O nível geral (`OK` / `Atenção` / `Crítico`) é decidido pelas contagens de cada severidade
+e é ele que define a cor do indicador.
+
 ### Filtros OK / Atenção / Crítico
 Os contadores são botões: toque em **Atenção** ou **Crítico** para filtrar e ir direto ao
 primeiro item daquele tipo. Toque de novo para voltar à lista completa.
@@ -131,9 +140,21 @@ execução automática.
 
 Esta parte é **infraestrutura de distribuição**, não diagnóstico: o app consulta
 `joaomsninvestimentos-cloud/sysscan` na API do GitHub (ao abrir e no ícone de download) e,
-se a última Release tiver um APK com versão maior, baixa e pede para instalar (o Android
-sempre exige a confirmação do usuário). Por isso existe a permissão
-`REQUEST_INSTALL_PACKAGES`. O fluxo CI/CD está em `DEPLOY.md`.
+se a última Release tiver um APK com versão maior, mostra o aviso de atualização. Por isso
+existe a permissão `REQUEST_INSTALL_PACKAGES`.
+
+Salvaguardas do fluxo:
+
+- **o download só acontece por ação explícita do usuário** (abrir o app não baixa nada);
+- o APK baixado **só é instalado se estiver assinado com a mesma chave do app instalado**
+  (`UpdateChecker.installApk` compara as assinaturas antes de abrir o instalador) — um
+  arquivo trocado no cache ou uma release comprometida é recusado e apagado;
+- redirecionamentos de download aceitam apenas hosts do GitHub, sempre por HTTPS;
+- falhas de instalação (assinatura incompatível, espaço, downgrade) são reportadas ao
+  usuário em vez de ficarem silenciosas;
+- a Release publica um `SysScan.apk.sha256` para conferência manual.
+
+O fluxo CI/CD está em `DEPLOY.md`.
 
 ### Assistente (chat)
 Ícone de conversa no topo. Lê a última varredura e responde com um plano de melhoria
@@ -218,11 +239,23 @@ app/src/main/java/com/sysscan/repair/
 │   └── RepairEngine.kt          # Registro e execução das ações de reparo
 ├── advisor/
 │   ├── ChatActivity.kt          # Chat de dicas (100% local)
+│   ├── ChatViewModel.kt         # Conversa sobrevive à rotação de tela
+│   ├── LastScanStore.kt         # Snapshot da última varredura (assistente)
 │   └── DeviceAdvisor.kt         # Respostas com base na última varredura
+├── util/
+│   └── Formatters.kt            # Bytes, duração, temperatura, mAh
 └── history/
     ├── ScanHistoryStore.kt      # Persistência das varreduras (SharedPreferences)
     ├── ScoreChartView.kt        # Gráfico da evolução do score (view custom)
     └── HistoryActivity.kt       # Tela de histórico
+
+app/src/test/java/com/sysscan/repair/
+├── model/ScanSummaryTest.kt          # Score e nível de saúde
+├── security/RiskRulesTest.kt         # Heurísticas (suspeitos e falsos positivos)
+├── diag/battery/BatteryScoringTest.kt
+├── repair/FixRegistryTest.kt         # Consistência dos fixIds
+├── updater/VersionCompareTest.kt
+└── util/FormattersTest.kt
 ```
 
 ## Como compilar
@@ -241,6 +274,20 @@ sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 ```
 
 Os APKs ficam em `app/build/outputs/apk/debug/` e `app/build/outputs/apk/release/`.
+
+## Testes
+
+A lógica que decide o resultado do diagnóstico é pura (sem Android) justamente para ser
+testada. Os testes de JVM cobrem score, heurísticas de risco, peso de bateria, comparação de
+versões, formatação e consistência do `FixRegistry`:
+
+```bash
+./gradlew testDebugUnitTest     # testes de unidade
+./gradlew lintDebug             # lint do Android
+```
+
+O workflow `.github/workflows/pr.yml` roda testes, `assembleDebug` e lint em todo pull
+request e em push para o `master`.
 
 ## APK de release assinado
 
@@ -273,6 +320,9 @@ Release quando você cria uma tag (veja `DEPLOY.md`).
 | `PACKAGE_USAGE_STATS` | Ranking de consumo por app e tráfego de rede por UID (concedida em Configurações > Acesso especial > Acesso ao uso) |
 | `REQUEST_INSTALL_PACKAGES` | Instalar o APK da atualização baixada (só em builds fora da loja) |
 
+O backup do Android está **desativado** (`android:allowBackup="false"`): o histórico de
+varreduras e a chave opcional do VirusTotal ficam só no aparelho, fora de backup em nuvem.
+
 Permissões que **não** são pedidas: nada de brilho/configurações do sistema
 (`WRITE_SETTINGS` foi removida), nada de microfone, câmera, contatos ou localização.
 Bateria, memória e falhas são lidas por APIs públicas (`BatteryManager`,
@@ -296,3 +346,12 @@ não teriam efeito em app comum e foram removidas do manifest.
 - compileSdk 34, targetSdk 34, minSdk 24 (Android 7.0+)
 - Material Components, ViewModel + StateFlow, Coroutines, ViewBinding
 - Versão atual: 3.4.0 (sem root)
+
+## Licença
+
+MIT — uso, cópia, modificação e redistribuição livres, inclusive comerciais, sem custo e
+sem obrigação de abrir o código derivado. A única exigência é manter o aviso de copyright.
+Veja [LICENSE](LICENSE). O software é fornecido "como está", sem garantias.
+
+Se você publicar um fork na Play Store, troque `applicationId`
+(`app/build.gradle.kts`) para não conflitar com esta versão.
