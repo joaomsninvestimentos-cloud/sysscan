@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.widget.Toast
+import com.sysscan.repair.R
 
 class InstallResultReceiver : BroadcastReceiver() {
 

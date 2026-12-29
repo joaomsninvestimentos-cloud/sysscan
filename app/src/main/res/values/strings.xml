@@ -56,6 +56,7 @@
     <string name="chat_back">Voltar</string>
     <string name="chat_hint">Pergunte como melhorar o aparelho…</string>
     <string name="chat_send">Enviar</string>
+    <string name="chat_save">Salvar</string>
     <string name="chat_mode_local">Dicas com base na varredura (sem internet)</string>
     <string name="chat_chip_plan">O que eu faço agora?</string>
     <string name="chat_chip_battery">Melhorar bateria</string>
