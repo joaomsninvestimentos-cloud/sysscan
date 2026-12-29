@@ -22,11 +22,12 @@ jobs:
       - name: Checkout do código
         uses: actions/checkout@v5
 
-      - name: Configurar JDK 17
+      - name: Configurar JDK 17 (com cache do Gradle)
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Configurar Android SDK
         run: |
@@ -65,6 +66,20 @@ jobs:
           echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d ' \r\n' | base64 -d > release.keystore
           chmod 600 release.keystore
 
+      # Sem isso, uma tag v3.5.0 com versionName 3.4.0 gera uma Release que o app
+      # reinstala em loop (ele sempre vê "versão nova" e baixa o mesmo APK).
+      - name: Conferir se a tag bate com o versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          GRADLE_VERSION="$(grep -E '^[[:space:]]*versionName[[:space:]]*=' app/build.gradle.kts \
+            | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "tag=$TAG_VERSION versionName=$GRADLE_VERSION"
+          if [ "$TAG_VERSION" != "$GRADLE_VERSION" ]; then
+            echo "::error::A tag v$TAG_VERSION não corresponde ao versionName $GRADLE_VERSION em app/build.gradle.kts"
+            exit 1
+          fi
+
       - name: Tornar gradlew executável
         run: chmod +x gradlew
 
@@ -86,20 +101,43 @@ jobs:
 
       - name: Assinar APK
         if: ${{ !inputs.build_only && !contains(github.ref_name, '-diag') }}
+        env:
+          # A senha vai por variável de ambiente (env:) em vez de aparecer na linha de
+          # comando do apksigner.
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_PASS" ]; then
+            echo "::error::Secret KEYSTORE_PASSWORD ausente"
+            exit 1
+          fi
           mkdir -p dist
           $ANDROID_HOME/build-tools/34.0.0/zipalign -f 4 \
             app/build/outputs/apk/release/app-release-unsigned.apk dist/app-aligned.apk
           $ANDROID_HOME/build-tools/34.0.0/apksigner sign \
             --ks release.keystore \
             --ks-key-alias sysscan \
-            --ks-pass pass:$(echo "${{ secrets.KEYSTORE_PASSWORD }}" | tr -d ' \r\n') \
-            --key-pass pass:$(echo "${{ secrets.KEYSTORE_PASSWORD }}" | tr -d ' \r\n') \
+            --ks-pass env:KEYSTORE_PASS \
+            --key-pass env:KEYSTORE_PASS \
             --out dist/SysScan.apk dist/app-aligned.apk
+          # Checksum publicado junto do APK: permite conferir o download manualmente e
+          # prepara o caminho para o app validar a integridade da atualização.
+          (cd dist && sha256sum SysScan.apk > SysScan.apk.sha256 && cat SysScan.apk.sha256)
 
       - name: Publicar release no GitHub
         if: ${{ !inputs.build_only && !contains(github.ref_name, '-diag') }}
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/SysScan.apk
+          files: |
+            dist/SysScan.apk
+            dist/SysScan.apk.sha256
           generate_release_notes: true
+
+      # Quando a execução é manual (build_only), guarda o APK como artefato em vez de
+      # publicar uma Release com tag = nome do branch.
+      - name: Guardar APK como artefato (execução manual)
+        if: ${{ inputs.build_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sysscan-debug-build
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn

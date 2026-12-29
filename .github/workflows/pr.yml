@@ -1,0 +1,68 @@
+name: CI
+
+# Roda em todo pull request e em pushes para o master.
+# Antes o único workflow disparava apenas em tags: PRs entravam sem teste, sem lint e
+# sem garantia de que o projeto ao menos compila.
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      - name: Configurar JDK 17 (com cache do Gradle)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Garantir platform e build-tools
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -x "$SDKMANAGER" ]; then
+            echo "Usando $SDKMANAGER"
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            yes | "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          else
+            echo "sdkmanager não encontrado; usando o SDK pré-instalado do runner"
+          fi
+
+      - name: Tornar gradlew executável
+        run: chmod +x gradlew
+
+      - name: Testes de unidade
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Compilar APK de debug
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      # Informativo por enquanto: o projeto ainda tem avisos antigos de lint.
+      # Quando a lista estiver limpa, remover o continue-on-error torna o lint bloqueante.
+      - name: Lint (informativo)
+        continue-on-error: true
+        run: ./gradlew lintDebug --no-daemon --stacktrace
+
+      - name: Publicar relatórios
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-ci
+          path: |
+            app/build/reports/tests/**
+            app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
