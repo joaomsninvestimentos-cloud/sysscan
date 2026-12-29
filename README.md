@@ -286,8 +286,14 @@ versões, formatação e consistência do `FixRegistry`:
 ./gradlew lintDebug             # lint do Android
 ```
 
-O workflow `.github/workflows/pr.yml` roda testes, `assembleDebug` e lint em todo pull
-request e em push para o `master`.
+O workflow `.github/workflows/pr.yml` roda em todo pull request e em push para o `master`,
+com dois jobs:
+
+- **verificar** — 45 testes de JVM, `assembleDebug` e lint (informativo por enquanto:
+  os problemas aparecem como avisos na aba *Checks*).
+- **release-check** — `assembleRelease`, que é o único jeito de exercitar R8, minificação e
+  `shrinkResources`. Sem isso, um erro de ofuscação só aparecia no APK que o usuário instala.
+  O APK sai não assinado (não há chave no CI); o objetivo é validar o empacotamento.
 
 ## APK de release assinado
 
