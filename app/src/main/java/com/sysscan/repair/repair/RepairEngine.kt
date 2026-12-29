@@ -1,15 +1,21 @@
 package com.sysscan.repair.repair
 
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import com.sysscan.repair.battery.BatteryUsageActivity
+import com.sysscan.repair.security.SecurityActivity
 
 data class FixDefinition(
     val id: String,
     val label: String,
     val openSettingsIntent: String? = null,
-    /** Activity do próprio app aberta por esta ação (ex.: tela de consumo por app). */
+    /**
+     * Chave da tela do próprio app aberta por esta ação (ex.: consumo por app).
+     * Resolvida pelo mapa estático [RepairEngine.activityTargets], nunca por `Class.forName`.
+     */
     val openActivityClass: String? = null
 )
 
@@ -68,10 +74,6 @@ object FixRegistry {
             "usage_grant", "Conceder acesso ao uso de aplicativos", openSettingsIntent =
             Settings.ACTION_USAGE_ACCESS_SETTINGS
         ),
-        "usage_review" to FixDefinition(
-            "usage_review", "Revisar apps com uso intenso", openSettingsIntent =
-            Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS
-        ),
         "security_open" to FixDefinition(
             "security_open", "Abrir varredura de segurança",
             openActivityClass = "com.sysscan.repair.security.SecurityActivity"
@@ -79,10 +81,6 @@ object FixRegistry {
         "security_a11y" to FixDefinition(
             "security_a11y", "Revisar acessibilidade dos apps", openSettingsIntent =
             Settings.ACTION_ACCESSIBILITY_SETTINGS
-        ),
-        "security_manage" to FixDefinition(
-            "security_manage", "Gerenciar aplicativos instalados", openSettingsIntent =
-            Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS
         ),
         "battery_apps_open" to FixDefinition(
             "battery_apps_open", "Ver ranking de consumo por app",
@@ -113,6 +111,18 @@ object FixRegistry {
 }
 
 class RepairEngine(private val context: Context) {
+
+    companion object {
+        /**
+         * Telas do próprio app abertas por um reparo, por chave de [FixDefinition.openActivityClass].
+         * É um mapa estático de propósito: `Class.forName("...")` usa o nome da classe como
+         * string, e no release (R8/minify) esse nome é ofuscado — a ação falharia só no aparelho.
+         */
+        internal val activityTargets: Map<String, Class<out Activity>> = mapOf(
+            "com.sysscan.repair.security.SecurityActivity" to SecurityActivity::class.java,
+            "com.sysscan.repair.battery.BatteryUsageActivity" to BatteryUsageActivity::class.java
+        )
+    }
 
     fun execute(fixId: String): FixResult {
         val def = FixRegistry.resolve(fixId) ?: return FixResult(
@@ -145,8 +155,12 @@ class RepairEngine(private val context: Context) {
 
     private fun openActivity(def: FixDefinition): FixResult {
         val className = def.openActivityClass ?: return FixResult(false, "Tela não definida.")
+        // Referência estática em vez de Class.forName: com minify/R8 o nome da classe é
+        // ofuscado e a string deixaria de resolver só no aparelho do usuário.
+        val target = activityTargets[className]
+            ?: return FixResult(false, "Tela não disponível nesta versão do app.")
         return try {
-            val intent = Intent(context, Class.forName(className))
+            val intent = Intent(context, target)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
             FixResult(true, "Abrindo consumo de bateria por app.")

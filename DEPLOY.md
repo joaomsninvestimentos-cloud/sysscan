@@ -18,10 +18,10 @@ GitHub Actions (CI)              ← build automático
       └─ publica como Release (APK anexado)
       │
       ▼
-SysScan no celular               ← auto-atualização (OTA)
-      ├─ ao abrir, consulta a última Release (API do GitHub)
+SysScan no celular               ← atualização (OTA) sob confirmação
+      ├─ ao abrir, consulta só o metadado da última Release (API do GitHub)
       ├─ compara a versão instalada com a disponível
-      └─ se houver nova: baixa o APK e pede para instalar
+      └─ se houver nova: mostra o aviso; baixa o APK só quando o usuário confirma
 ```
 
 Uma única ação (criar uma tag) dispara tudo. Você não precisa subir nada manualmente
@@ -92,6 +92,11 @@ uma Release com versão divergente faz o app baixar e reinstalar o mesmo APK em 
 O workflow `build-release.yml` roda, compila, assina e publica a Release `v3.4.1` com
 `SysScan.apk` e `SysScan.apk.sha256` anexados. Não é preciso ter JDK nem Android SDK na
 máquina: o build acontece no runner do GitHub.
+
+Antes disso, o workflow de PR (`pr.yml`) já precisa estar verde no `master`: ele roda os
+testes, o `assembleDebug` e também o `assembleRelease` (R8/minify/shrinkResources). Esse
+último é importante porque o erro típico de release — classe ou recurso removido pelo
+minificador — não aparece no build de debug e só quebraria no aparelho de quem instala.
 
 ## Gerar o APK sem publicar (opcional)
 

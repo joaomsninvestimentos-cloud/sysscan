@@ -79,9 +79,19 @@ jobs:
 
       # Informativo por enquanto: o projeto ainda tem avisos antigos de lint.
       # Quando a lista estiver limpa, remover o continue-on-error torna o lint bloqueante.
+      # Os problemas são republicados como ::warning:: para aparecerem na aba Checks.
       - name: Lint (informativo)
         continue-on-error: true
-        run: ./gradlew lintDebug --no-daemon --stacktrace
+        run: |
+          ./gradlew lintDebug --no-daemon --stacktrace || true
+          REPORT="app/build/reports/lint-results-debug.txt"
+          if [ -f "$REPORT" ]; then
+            echo "=============== LINT ==============="
+            grep -E "^(/|.*: (Error|Warning):)" "$REPORT" | head -40 \
+              | while IFS= read -r line; do echo "::warning::${line}"; done
+            tail -5 "$REPORT"
+            echo "===================================="
+          fi
 
       - name: Publicar relatórios
         if: always()
@@ -91,4 +101,48 @@ jobs:
           path: |
             app/build/reports/tests/**
             app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.txt
           if-no-files-found: ignore
+
+  # Roda o build de release de verdade: R8, minify e shrinkResources só são exercitados aqui.
+  # O debug não pega erro de ofuscação nem de regra de proguard, e o release é o APK que o
+  # usuário instala. Sem chave de assinatura: o APK sai não assinado, mas o R8 roda igual.
+  release-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v5
+
+      - name: Configurar JDK 17 (com cache do Gradle)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Garantir platform e build-tools
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            yes | "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          fi
+
+      - name: Tornar gradlew executável
+        run: chmod +x gradlew
+
+      - name: Compilar release (R8 + shrinkResources)
+        run: |
+          set +e
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee release.log
+          STATUS=${PIPESTATUS[0]}
+          if [ "$STATUS" -ne 0 ]; then
+            grep -nE "^e: |error:|FAILED|Execution failed|Caused by|Missing class|R8|Unresolved reference" release.log \
+              | head -20 | while IFS= read -r line; do echo "::error::${line}"; done
+            tail -60 release.log
+            exit 1
+          fi
+          ls -lh app/build/outputs/apk/release/ || true

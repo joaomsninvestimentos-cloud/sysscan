@@ -53,13 +53,25 @@ class FixRegistryTest {
     }
 
     @Test
-    fun `telas abertas por reflexao usam o pacote do app`() {
-        // O RepairEngine abre essas telas com Class.forName, então o nome precisa estar
-        // correto: um pacote trocado falha só em runtime, na mão do usuário.
+    fun `toda tela aberta por reparo tem destino mapeado`() {
+        // O RepairEngine resolve a tela por um mapa estático (sem Class.forName, que quebraria
+        // com ofuscação no release). Uma chave sem destino falharia só no aparelho do usuário.
         FixRegistry.definitions.values
             .mapNotNull { it.openActivityClass }
-            .forEach { className ->
-                assertTrue("classe fora do pacote do app: $className", className.startsWith("com.sysscan.repair."))
+            .forEach { key ->
+                assertTrue("chave fora do pacote do app: $key", key.startsWith("com.sysscan.repair."))
+                assertNotNull("sem destino para $key", RepairEngine.activityTargets[key])
             }
+    }
+
+    @Test
+    fun `destinos mapeados sao activities de verdade`() {
+        RepairEngine.activityTargets.forEach { (key, target) ->
+            assertEquals(key, target.name)
+            assertTrue(
+                "$key não é uma Activity",
+                android.app.Activity::class.java.isAssignableFrom(target)
+            )
+        }
     }
 }
